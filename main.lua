@@ -972,48 +972,52 @@ setPing = function(value, seconds, optionList)
 	end
 end
 
--- ANTI-AFK SYSTEM (Optimized for Tabbed-Out / Background Operation)
+-- ANTI-AFK SYSTEM (Hybrid: VirtualUser + Direct Humanoid Manipulation)
 local antiAfk = true
 local afkThread = nil
 
 local function startAntiAfk()
-    -- Cancel any existing thread to prevent duplicate loops
-    if afkThread then 
-        task.cancel(afkThread) 
-        afkThread = nil 
-    end
+    if afkThread then task.cancel(afkThread) end
     
-    -- Layer 1: Passive Idled Trigger (Must be pcall'd for background safety)
-    pcall(function()
-        player.Idled:Connect(function()
+    -- Layer 1: Passive Idled Trigger (Banana Method)
+    player.Idled:Connect(function()
+        pcall(function()
             VirtualUser:CaptureController()
             VirtualUser:ClickButton2(Vector2.new())
         end)
     end)
 
-    -- Layer 2: Active Heartbeat Loop with Strict Error Handling
+    -- Layer 2: Active Heartbeat Loop with Fallbacks
     afkThread = task.spawn(function()
         while not destroyed and antiAfk do
-            -- Wrap EVERY VirtualUser call in pcall. 
-            -- Tabbing out causes VU to fail randomly; without pcall, the loop dies.
-            local success = pcall(function()
+            local char = player.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            
+            -- Attempt VirtualUser first
+            local vuSuccess = pcall(function()
                 VirtualUser:Button2Down(Vector2.new(0, 0), workspace.CurrentCamera.CFrame)
-                task.wait(1)
+                task.wait(0.5)
                 VirtualUser:Button2Up(Vector2.new(0, 0), workspace.CurrentCamera.CFrame)
             end)
             
-            -- If VU fails (common when tabbed out), force a server-recognized state change
-            if not success then
+            -- Fallback to direct character manipulation if VU fails or isn't enough
+            if not vuSuccess or not antiAfk then 
                 pcall(function()
-                    local char = player.Character
-                    local hum = char and char:FindFirstChildOfClass("Humanoid")
-                    if hum then 
-                        hum:ChangeState(Enum.HumanoidStateType.Jumping) 
+                    if hrp and hum then
+                        -- Invisible micro-nudge to reset server-side idle timer
+                        local originalCFrame = hrp.CFrame
+                        hrp.CFrame = originalCFrame * CFrame.new(0, 0.05, 0)
+                        task.wait(0.1)
+                        hrp.CFrame = originalCFrame
+                        
+                        -- Force a state change which is universally recognized as activity
+                        hum:ChangeState(Enum.HumanoidStateType.Jumping)
                     end
                 end)
             end
             
-            task.wait(60)
+            task.wait(45) -- Slightly more frequent than 60s for safety margin
         end
     end)
 end
