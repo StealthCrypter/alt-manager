@@ -1,5 +1,5 @@
 -- ==========================================
--- CORTEGE MAIN SCRIPT (Full Version + Direct Build + Fixed Color Export)
+-- CORTEGE MAIN SCRIPT (Full Version + Teleport Summon + Anti-AFK + Auto-Donate)
 -- ==========================================
 
 -- 1. Load Settings from the Loader
@@ -30,6 +30,7 @@ local TextChatService = game:GetService("TextChatService")
 local PathfindingService = game:GetService("PathfindingService")
 local VirtualUser = game:GetService("VirtualUser")
 local HttpService = game:GetService("HttpService")
+local StarterGui = game:GetService("StarterGui")
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -300,6 +301,7 @@ local commands = {
 		end
 	end,
 	summon = function(args)
+		-- INSTANT TELEPORT SUMMON (Replaces pathfinding walk)
 		local targetName = args[1]
 		if not targetName then return end
 		
@@ -314,8 +316,29 @@ local commands = {
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 		
 		if humanoid and root then
-			humanoid:MoveTo(targetRoot.Position)
+			-- Instantly set CFrame instead of MoveTo
+			root.CFrame = targetRoot.CFrame * CFrame.new(3, 0, 0)
+			print("[ALT SUMMON] Teleported to", targetName)
 		end
+	end,
+	donate = function(args)
+		-- AUTO-DONATE COMMAND FOR ALTS
+		local amount = tonumber(args[1])
+		if not amount or amount <= 0 then return end
+		
+		-- Find main account name to donate to
+		local mainName = nil
+		for _, acc in ipairs(accounts) do
+			if acc.Role == "Main" then
+				mainName = acc.Name
+				break
+			end
+		end
+		if not mainName then return end
+		
+		-- Send donation via chat (matches Banana script format)
+		say(';donate "' .. mainName .. '" "' .. amount .. '"')
+		print("[ALT DONATE] Donated", amount, "to", mainName)
 	end,
 	build = function(args)
 		print("[ALT BUILD] ========== DIRECT BUILD (No Tools) ==========")
@@ -661,6 +684,8 @@ local function handleMessage(senderName, text)
 		followingName = nil
 	elseif name == "summon" then
 		commands.summon(args)
+	elseif name == "donate" then
+		commands.donate(args)
 	elseif commands[name] then
 		commands[name](args)
 	end
@@ -829,7 +854,7 @@ end
 
 faq("Setup", "Run on every account. Main chats " .. PREFIX .. "setalts alt1 alt2, or add usernames by hand.")
 faq("Toggle", "Commands are ON by default. Turn the toggle OFF (or chat " .. PREFIX .. "off) to pause the alts.")
-faq("Commands", PREFIX .. "jump  " .. PREFIX .. "sit  " .. PREFIX .. "speed n  " .. PREFIX .. "stop  " .. PREFIX .. "say text\n" .. PREFIX .. "spin [n]  " .. PREFIX .. "unspin  " .. PREFIX .. "wave  " .. PREFIX .. "dance  " .. PREFIX .. "cheer  " .. PREFIX .. "laugh  " .. PREFIX .. "point\n" .. PREFIX .. "follow [mode] [studs]  " .. PREFIX .. "unfollow  " .. PREFIX .. "ping on/off\nModes: pf direct orbit line circle vee grid wall\n" .. PREFIX .. "loop secs cmd  " .. PREFIX .. "stoploop\n" .. PREFIX .. "summon (Alts only: moves to specified player)")
+faq("Commands", PREFIX .. "jump  " .. PREFIX .. "sit  " .. PREFIX .. "speed n  " .. PREFIX .. "stop  " .. PREFIX .. "say text\n" .. PREFIX .. "spin [n]  " .. PREFIX .. "unspin  " .. PREFIX .. "wave  " .. PREFIX .. "dance  " .. PREFIX .. "cheer  " .. PREFIX .. "laugh  " .. PREFIX .. "point\n" .. PREFIX .. "follow [mode] [studs]  " .. PREFIX .. "unfollow  " .. PREFIX .. "ping on/off\nModes: pf direct orbit line circle vee grid wall\n" .. PREFIX .. "loop secs cmd  " .. PREFIX .. "stoploop\n" .. PREFIX .. "summon (Alts only: instant teleport)\n" .. PREFIX .. "donate [amount] (Alts only: auto-donate time)")
 faq("Not working?", "Toggle off, wrong or missing names, or old script on the alt.")
 
 local pingPage = Instance.new("Frame")
@@ -952,17 +977,33 @@ setPing = function(value, seconds, optionList)
 	end
 end
 
+-- ANTI-AFK SYSTEM (From Banana Script)
 local antiAfk = true
+local afkThread = nil
 
-player.Idled:Connect(function()
-	if antiAfk or pingEnabled then
+local function startAntiAfk()
+	if afkThread then task.cancel(afkThread) end
+	
+	player.Idled:Connect(function()
 		VirtualUser:CaptureController()
-		VirtualUser:ClickButton1(Vector2.new())
-	end
-end)
+		VirtualUser:ClickButton2(Vector2.new())
+	end)
+
+	afkThread = task.spawn(function()
+		while not destroyed and antiAfk do
+			VirtualUser:Button2Down(Vector2.new(0, 0), workspace.CurrentCamera.CFrame)
+			task.wait(1)
+			VirtualUser:Button2Up(Vector2.new(0, 0), workspace.CurrentCamera.CFrame)
+			task.wait(60)
+		end
+	end)
+end
+
+startAntiAfk()
 
 gui.Destroying:Connect(function()
 	pingId += 1
+	if afkThread then task.cancel(afkThread) end
 end)
 
 local relayOn = false
@@ -987,7 +1028,7 @@ pingSelf.Activated:Connect(function()
 end)
 
 -- ==========================================
--- MOVE PAGE (With Summon Button)
+-- MOVE PAGE (With Instant Teleport Summon)
 -- ==========================================
 local followPage = Instance.new("Frame")
 followPage.Position = UDim2.fromOffset(0, 72)
@@ -1076,7 +1117,7 @@ local stopFollowButton = followButton("Stop", 138, Color3.fromRGB(110, 65, 65))
 stopFollowButton.Position = UDim2.new(0.5, 5, 0, 138)
 stopFollowButton.Size = UDim2.new(0.5, -15, 0, 32)
 
-local summonButton = followButton("Summon Alts", 180, Color3.fromRGB(130, 175, 255))
+local summonButton = followButton("Summon Alts (Teleport)", 180, Color3.fromRGB(130, 175, 255))
 summonButton.Size = UDim2.new(1, -20, 0, 32)
 
 local followStatus = Instance.new("TextLabel")
@@ -1115,11 +1156,18 @@ end)
 
 summonButton.Activated:Connect(function()
 	if hasRole(player.Name, "Main") then
+		-- Sends teleport summon command to all alts
 		relayCommand(PREFIX .. "summon " .. player.Name)
-		followStatus.Text = "Status: Summoning alts..."
+		followStatus.Text = "Status: Teleporting alts..."
 		task.delay(2, function() followStatus.Text = "Idle" end)
 	else
-		commands.summon({player.Name})
+		-- If running locally as an alt, teleport to self/main immediately
+		for _, account in ipairs(accounts) do
+			if account.Role == "Main" then
+				commands.summon({account.Name})
+				break
+			end
+		end
 	end
 end)
 
@@ -1430,6 +1478,12 @@ afkButton.Activated:Connect(function()
 	antiAfk = not antiAfk
 	afkButton.Text = antiAfk and "Anti-AFK: ON" or "Anti-AFK: OFF"
 	afkButton.BackgroundColor3 = antiAfk and Color3.fromRGB(65, 125, 75) or Color3.fromRGB(110, 65, 65)
+	
+	if antiAfk then
+		startAntiAfk()
+	else
+		if afkThread then task.cancel(afkThread) end
+	end
 end)
 
 -- ==========================================
