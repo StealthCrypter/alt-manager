@@ -973,93 +973,45 @@ setPing = function(value, seconds, optionList)
 end
 
 -- ==========================================
--- ANTI-AFK SYSTEM (Clean Single Block - No Duplicates)
--- ==========================================
+-- ANTI-AFK SYSTEM (Focus Spoofing for Window Focus Checkers)
 local antiAfk = true
 local afkThread = nil
-
--- Test FFI availability safely
-local hasFFI = pcall(function() return ffi.typeof end)
-local user32 = nil
-
-if hasFFI then
-    local success, lib = pcall(function() return ffi.load("user32") end)
-    if success and lib then
-        pcall(function()
-            ffi.cdef[[
-                typedef void* HWND;
-                typedef unsigned long DWORD;
-                typedef int BOOL;
-                typedef unsigned int UINT;
-                typedef unsigned __int64 WPARAM;
-                typedef __int64 LPARAM;
-                
-                HWND FindWindowA(const char* lpClassName, const char* lpWindowName);
-                BOOL ShowWindowAsync(HWND hWnd, int nCmdShow);
-                BOOL PostMessageA(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam);
-                int GetWindowTextA(HWND hWnd, char* lpString, int nMaxCount);
-            ]]
-            user32 = lib
-        end)
-    end
-end
-
-if not user32 then
-    warn("[CORTEGE] FFI/User32 unavailable. Using Humanoid-based AFK prevention.")
-end
+local UserInputService = game:GetService("UserInputService")
 
 local function startAntiAfk()
     if afkThread then task.cancel(afkThread) end
     
-    -- Fallback: Pure Roblox API method (always works, no FFI needed)
-    if not user32 then
-        afkThread = task.spawn(function()
-            while not destroyed and antiAfk do
-                pcall(function()
-                    local char = player.Character
-                    local hum = char and char:FindFirstChildOfClass("Humanoid")
-                    if hum then 
-                        hum:ChangeState(Enum.HumanoidStateType.Jumping)
-                        char.Archivable = true
-                        task.wait(0.05)
-                        char.Archivable = false
-                    end
-                end)
-                task.wait(45)
-            end
-        end)
-        return
-    end
-
-    -- Primary: WinAPI Focus Retention (only runs if FFI succeeded)
     afkThread = task.spawn(function()
-        local robloxHwnd = nil
-        
         while not destroyed and antiAfk do
             pcall(function()
-                if not robloxHwnd then
-                    robloxHwnd = user32.FindWindowA(nil, "Roblox")
-                else
-                    local title = ffi.new("char[256]")
-                    user32.GetWindowTextA(robloxHwnd, title, 256)
-                    if not ffi.string(title):find("Roblox") then 
-                        robloxHwnd = user32.FindWindowA(nil, "Roblox") 
-                    end
+                -- 1. Spoof Window Focus Event (Tricks the game's listener)
+                -- This makes the game think the window just regained focus
+                UserInputService.WindowFocused:Fire()
+                
+                -- 2. Standard Humanoid Activity (Backup for server-side checks)
+                local char = player.Character
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                if hum then 
+                    hum:ChangeState(Enum.HumanoidStateType.Jumping)
                 end
                 
-                if robloxHwnd then
-                    user32.ShowWindowAsync(robloxHwnd, 4)
-                    user32.PostMessageA(robloxHwnd, 0x001C, 1, 0)
+                -- 3. Micro-Movement (Resets position-based idle timers)
+                local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                if hrp then
+                    local originalCFrame = hrp.CFrame
+                    hrp.CFrame = originalCFrame * CFrame.new(0, 0.05, 0)
+                    task.wait(0.1)
+                    hrp.CFrame = originalCFrame
+                    hrp.AssemblyLinearVelocity = Vector3.zero
                 end
             end)
             
-            task.wait(30)
+            task.wait(30) -- Refresh every 30s to stay ahead of the timer
         end
     end)
 end
 
 startAntiAfk()
-
 gui.Destroying:Connect(function()
 	pingId += 1
 	if afkThread then task.cancel(afkThread) end
