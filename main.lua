@@ -1,5 +1,5 @@
 -- ==========================================
--- CORTEGE MAIN SCRIPT (Full Version + Hardened AFK + Wander + Attendance)
+-- CORTEGE MAIN SCRIPT (Full Version + Banana AFK + Fixed Commands)
 -- ==========================================
 
 -- 1. Load Settings from the Loader
@@ -268,6 +268,30 @@ local function say(text)
 	end
 end
 
+-- Helper to calculate alt index safely anywhere in the script
+local function getAltIndex()
+	local index = 0
+	for _, account in ipairs(accounts) do
+		if account.Role == "Alt" then
+			index += 1
+			if account.Name:lower() == player.Name:lower() then
+				return index
+			end
+		end
+	end
+	return 1
+end
+
+local function getAltCount()
+	local count = 0
+	for _, account in ipairs(accounts) do
+		if account.Role == "Alt" then
+			count += 1
+		end
+	end
+	return math.max(count, 1)
+end
+
 local commands = {
 	jump = function()
 		local humanoid = getHumanoid()
@@ -336,10 +360,12 @@ local commands = {
 		print("[ALT DONATE] Donated", amount, "to", mainName)
 	end,
 	wander = function()
-		-- Alts wander randomly within a 30-stud radius
 		local humanoid = getHumanoid()
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-		if not humanoid or not root then return end
+		if not humanoid or not root then 
+			print("[ALT WANDER] ERROR: No character/root found")
+			return 
+		end
 		
 		local angle = math.random() * math.pi * 2
 		local distance = math.random(10, 30)
@@ -350,10 +376,9 @@ local commands = {
 		)
 		
 		humanoid:MoveTo(targetPos)
-		print("[ALT WANDER] Moving to random position")
+		print("[ALT WANDER] Moving to random position at", targetPos)
 	end,
 	attendance = function()
-		-- Line up beside main and say name
 		local mainPlr = nil
 		for _, acc in ipairs(accounts) do
 			if acc.Role == "Main" then
@@ -361,26 +386,44 @@ local commands = {
 				break
 			end
 		end
-		if not mainPlr then return end
+		if not mainPlr then 
+			print("[ALT ATTENDANCE] ERROR: No main account found")
+			return 
+		end
 		
 		local mainRoot = mainPlr.Character and mainPlr.Character:FindFirstChild("HumanoidRootPart")
-		if not mainRoot then return end
+		if not mainRoot then 
+			print("[ALT ATTENDANCE] ERROR: Main has no character/root")
+			return 
+		end
 		
 		local humanoid = getHumanoid()
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-		if not humanoid or not root then return end
+		if not humanoid or not root then 
+			print("[ALT ATTENDANCE] ERROR: Alt has no character/root")
+			return 
+		end
 		
-		-- Calculate position in line beside main (offset by alt index)
-		local index = altIndex()
-		local offset = Vector3.new(index * 3, 0, 0)
-		local targetPos = mainRoot.Position + mainRoot.CFrame.RightVector * (index * 3)
+		-- Calculate position in line beside main using safe inline index
+		local index = getAltIndex()
+		local offset = mainRoot.CFrame.RightVector * (index * 3)
+		local targetPos = mainRoot.Position + offset
 		
 		humanoid:MoveTo(targetPos)
-		task.wait(0.5)
 		
-		-- Say name after arriving
+		-- Wait for movement to complete before speaking
+		local reached = false
+		local connection = humanoid.MoveToFinished:Connect(function()
+			reached = true
+		end)
+		
+		task.delay(3, function() reached = true end)
+		
+		while not reached do task.wait(0.1) end
+		connection:Disconnect()
+		
 		say(player.Name .. " present!")
-		print("[ALT ATTENDANCE]", player.Name, "lined up and reported present")
+		print("[ALT ATTENDANCE]", player.Name, "lined up at", targetPos, "and reported present")
 	end,
 	build = function(args)
 		print("[ALT BUILD] ========== DIRECT BUILD (No Tools) ==========")
@@ -520,29 +563,6 @@ local FOLLOW_MODES = {
 	circle = true, vee = true, grid = true, wall = true,
 }
 
-local function altIndex()
-	local index = 0
-	for _, account in ipairs(accounts) do
-		if account.Role == "Alt" then
-			index += 1
-			if account.Name:lower() == player.Name:lower() then
-				return index
-			end
-		end
-	end
-	return 1
-end
-
-local function altCount()
-	local count = 0
-	for _, account in ipairs(accounts) do
-		if account.Role == "Alt" then
-			count += 1
-		end
-	end
-	return math.max(count, 1)
-end
-
 -- SMOOTH ORBIT & FOLLOW SYSTEM (Direct CFrame Manipulation + Custom Speed)
 local function startFollow(targetName, baseDistance, mode, customOrbitSpeed)
 	mode = FOLLOW_MODES[mode] and mode or "pf"
@@ -553,7 +573,7 @@ local function startFollow(targetName, baseDistance, mode, customOrbitSpeed)
 	followingName = targetName
 	followingMode = mode
 	local baseGap = math.clamp(baseDistance or 6, 3, 50)
-	local stopDistance = baseGap + 2 * (altIndex() - 1)
+	local stopDistance = baseGap + 2 * (getAltIndex() - 1)
 
 	local orbitConn = RunService.Heartbeat:Connect(function(dt)
 		if followId ~= myId or not commandEnabled or destroyed or not hasRole(player.Name, "Alt") then
@@ -567,10 +587,10 @@ local function startFollow(targetName, baseDistance, mode, customOrbitSpeed)
 
 		if not (humanoid and root and targetRoot and humanoid.Health > 0) then return end
 
-		local index = altIndex()
+		local index = getAltIndex()
 		
 		if mode == "orbit" then
-			local angle = os.clock() * orbitSpd + (index - 1) * (math.pi * 2 / altCount())
+			local angle = os.clock() * orbitSpd + (index - 1) * (math.pi * 2 / getAltCount())
 			
 			local desiredPos = targetRoot.Position + Vector3.new(
 				math.cos(angle) * baseGap, 
@@ -593,7 +613,7 @@ local function startFollow(targetName, baseDistance, mode, customOrbitSpeed)
 		elseif mode == "line" then
 			humanoid:MoveTo(targetRoot.Position - targetRoot.CFrame.LookVector * (baseGap * index))
 		else
-			local total = altCount()
+			local total = getAltCount()
 			local offset
 			if mode == "circle" then
 				local angle = (index - 1) * (math.pi * 2 / total)
@@ -1006,52 +1026,51 @@ setPing = function(value, seconds, optionList)
 end
 
 -- ==========================================
--- ANTI-AFK SYSTEM (Injection-Safe Hardened Version)
+-- ANTI-AFK SYSTEM (Exact Banana Script Implementation)
 -- ==========================================
 local antiAfk = true
 local afkThread = nil
 
-print("[CORTEGE AFK] Initializing...")
+print("[CORTEGE AFK] Initializing Banana-compatible system...")
 
 local function startAntiAfk()
     if afkThread then task.cancel(afkThread) end
     
+    -- Passive trigger for when Roblox detects idling
+    pcall(function()
+        player.Idled:Connect(function()
+            local vu = getgenv().VirtualUser or VirtualUser
+            if vu then
+                vu:CaptureController()
+                vu:ClickButton2(Vector2.new())
+            end
+        end)
+    end)
+
+    -- Active heartbeat prevention using Button2Down/Up loop (Banana's core method)
     afkThread = task.spawn(function()
         while not destroyed and antiAfk do
             pcall(function()
-                -- Layer 1: Try VirtualUser (with executor-safe access)
                 local vu = getgenv().VirtualUser or VirtualUser
                 if vu then
+                    -- Capture controller BEFORE every input call (critical for background operation)
                     vu:CaptureController()
-                    vu:ClickButton2(Vector2.new())
-                end
-                
-                -- Layer 2: Humanoid activity (always works)
-                local char = player.Character
-                local hum = char and char:FindFirstChildOfClass("Humanoid")
-                if hum then 
-                    hum:ChangeState(Enum.HumanoidStateType.Jumping)
-                end
-                
-                -- Layer 3: Micro-movement (position-based reset)
-                local hrp = char and char:FindFirstChild("HumanoidRootPart")
-                if hrp then
-                    local original = hrp.CFrame
-                    hrp.CFrame = original * CFrame.new(0, 0.05, 0)
-                    task.wait(0.1)
-                    hrp.CFrame = original
-                    hrp.AssemblyLinearVelocity = Vector3.zero
+                    
+                    -- Simulate right mouse button hold/release cycle
+                    vu:Button2Down(Vector2.new(0, 0), workspace.CurrentCamera.CFrame)
+                    task.wait(1)
+                    vu:Button2Up(Vector2.new(0, 0), workspace.CurrentCamera.CFrame)
                 end
             end)
             
-            task.wait(30)
+            task.wait(60) -- Match Banana's exact interval
         end
     end)
     
-    print("[CORTEGE AFK] Loop started")
+    print("[CORTEGE AFK] Banana-compatible loop started")
 end
 
--- Wait for character to exist before starting
+-- Wait for character to exist before starting (prevents injection timing issues)
 if player.Character then
     startAntiAfk()
 else
