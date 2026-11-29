@@ -975,29 +975,38 @@ end
 local antiAfk = true
 local afkThread = nil
 
--- Check if Solara FFI is available and declare required Win32 types/functions
+-- Check if Solara FFI is available
 local hasFFI = pcall(function() return ffi.typeof end)
 local user32 = nil
 
 if hasFFI then
-    -- Declare HWND and DWORD types required by Win32 API
-    ffi.cdef[[
-        typedef void* HWND;
-        typedef unsigned long DWORD;
-        typedef int BOOL;
-        
-        HWND FindWindowA(const char* lpClassName, const char* lpWindowName);
-        BOOL ShowWindowAsync(HWND hWnd, int nCmdShow);
-        BOOL PostMessageA(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam);
-        int GetWindowTextA(HWND hWnd, char* lpString, int nMaxCount);
-    ]]
+    -- Explicitly load user32.dll (required in Solara)
+    local success, lib = pcall(function()
+        return ffi.load("user32")
+    end)
     
-    -- Access User32 via ffi.C in Solara
-    user32 = ffi.C
+    if success and lib then
+        -- Define required Win32 types and functions BEFORE calling them
+        ffi.cdef[[
+            typedef void* HWND;
+            typedef unsigned long DWORD;
+            typedef int BOOL;
+            typedef unsigned int UINT;
+            typedef unsigned __int64 WPARAM;
+            typedef __int64 LPARAM;
+            
+            HWND FindWindowA(const char* lpClassName, const char* lpWindowName);
+            BOOL ShowWindowAsync(HWND hWnd, int nCmdShow);
+            BOOL PostMessageA(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam);
+            int GetWindowTextA(HWND hWnd, char* lpString, int nMaxCount);
+        ]]
+        
+        user32 = lib
+    end
 end
 
 if not user32 then
-    warn("[CORTEGE] Solara FFI unavailable. Falling back to standard Humanoid AFK.")
+    warn("[CORTEGE] Solara FFI/User32 unavailable. Falling back to standard Humanoid AFK.")
 end
 
 local function startAntiAfk()
