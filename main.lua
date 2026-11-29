@@ -1,5 +1,5 @@
 -- ==========================================
--- CORTEGE MAIN SCRIPT (Full Version + Teleport Summon + Anti-AFK + Auto-Donate)
+-- CORTEGE MAIN SCRIPT (Full Version + Smooth Orbit + Teleport Summon + Anti-AFK + Auto-Donate)
 -- ==========================================
 
 -- 1. Load Settings from the Loader
@@ -505,6 +505,7 @@ local function altCount()
 	return math.max(count, 1)
 end
 
+-- SMOOTH ORBIT & FOLLOW SYSTEM (Direct CFrame Manipulation)
 local function startFollow(targetName, baseDistance, mode)
 	mode = FOLLOW_MODES[mode] and mode or "pf"
 	followId += 1
@@ -514,93 +515,82 @@ local function startFollow(targetName, baseDistance, mode)
 	local baseGap = math.clamp(baseDistance or 6, 3, 50)
 	local stopDistance = baseGap + 2 * (altIndex() - 1)
 
-	task.spawn(function()
-		local path = PathfindingService:CreatePath({
-			AgentRadius = 2,
-			AgentHeight = 5,
-			AgentCanJump = true,
-		})
-
-		while followId == myId and commandEnabled and not destroyed and hasRole(player.Name, "Alt") do
-			local target = Players:FindFirstChild(targetName)
-			local humanoid = getHumanoid()
-			local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-			local targetRoot = target and target.Character and target.Character:FindFirstChild("HumanoidRootPart")
-
-			if humanoid and root and targetRoot and humanoid.Health > 0 and mode ~= "pf" then
-				local index = altIndex()
-				if mode == "direct" then
-					if (targetRoot.Position - root.Position).Magnitude > stopDistance then
-						humanoid:MoveTo(targetRoot.Position)
-					end
-				elseif mode == "orbit" then
-					local angle = os.clock() * 0.8 + (index - 1) * (math.pi * 2 / altCount())
-					humanoid:MoveTo(targetRoot.Position + Vector3.new(math.cos(angle), 0, math.sin(angle)) * baseGap)
-				elseif mode == "line" then
-					humanoid:MoveTo(targetRoot.Position - targetRoot.CFrame.LookVector * (baseGap * index))
-				else
-					local total = altCount()
-					local offset
-					if mode == "circle" then
-						local angle = (index - 1) * (math.pi * 2 / total)
-						offset = Vector3.new(math.cos(angle) * baseGap, 0, math.sin(angle) * baseGap)
-					elseif mode == "vee" then
-						local side = index % 2 == 1 and -1 or 1
-						local rank = math.ceil(index / 2)
-						offset = Vector3.new(side * rank * baseGap * 0.8, 0, rank * baseGap)
-					elseif mode == "grid" then
-						local columns = math.ceil(math.sqrt(total))
-						local row = (index - 1) // columns
-						local column = (index - 1) % columns
-						offset = Vector3.new((column - (columns - 1) / 2) * baseGap, 0, baseGap * (row + 1))
-					else
-						offset = Vector3.new((index - (total + 1) / 2) * baseGap, 0, baseGap)
-					end
-					humanoid:MoveTo(targetRoot.CFrame:PointToWorldSpace(offset))
-				end
-			elseif humanoid and root and targetRoot and humanoid.Health > 0
-				and (targetRoot.Position - root.Position).Magnitude > stopDistance then
-				local ok = pcall(function()
-					path:ComputeAsync(root.Position, targetRoot.Position)
-				end)
-
-				if ok and path.Status == Enum.PathStatus.Success then
-					local waypoints = path:GetWaypoints()
-					for i = 2, math.min(#waypoints, 5) do
-						if followId ~= myId then
-							break
-						end
-						local waypoint = waypoints[i]
-						if waypoint.Action == Enum.PathWaypointAction.Jump then
-							humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
-						end
-						humanoid:MoveTo(waypoint.Position)
-
-						local reached = false
-						local connection = humanoid.MoveToFinished:Connect(function()
-							reached = true
-						end)
-						local waited = 0
-						while not reached and waited < 1.5 and followId == myId do
-							task.wait(0.1)
-							waited += 0.1
-						end
-						connection:Disconnect()
-					end
-				else
-					humanoid:MoveTo(targetRoot.Position)
-				end
-			end
-			task.wait(mode == "pf" and 0.25 or 0.15)
+	-- Create a dedicated heartbeat connection for smooth movement
+	local orbitConn = RunService.Heartbeat:Connect(function(dt)
+		if followId ~= myId or not commandEnabled or destroyed or not hasRole(player.Name, "Alt") then
+			return
 		end
 
-		if followId == myId then
-			followingName = nil
-			local humanoid = getHumanoid()
-			local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-			if humanoid and root then
-				humanoid:MoveTo(root.Position)
+		local target = Players:FindFirstChild(targetName)
+		local humanoid = getHumanoid()
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		local targetRoot = target and target.Character and target.Character:FindFirstChild("HumanoidRootPart")
+
+		if not (humanoid and root and targetRoot and humanoid.Health > 0) then return end
+
+		local index = altIndex()
+		
+		-- SMOOTH ORBIT MODE: Direct CFrame manipulation + Auto-facing
+		if mode == "orbit" then
+			local angle = os.clock() * 0.8 + (index - 1) * (math.pi * 2 / altCount())
+			
+			-- Calculate desired position in a perfect circle around the target
+			local desiredPos = targetRoot.Position + Vector3.new(
+				math.cos(angle) * baseGap, 
+				0, 
+				math.sin(angle) * baseGap
+			)
+			
+			-- Smoothly interpolate towards the desired position (creates the "glide" effect)
+			local currentPos = root.Position
+			local lerpAlpha = math.min(1, dt * 8) -- Adjust '8' to change glide speed/stiffness
+			
+			-- Apply new CFrame AND force the alt to face the target instantly
+			root.CFrame = CFrame.new(
+				currentPos:Lerp(desiredPos, lerpAlpha),
+				targetRoot.Position
+			)
+			
+		elseif mode == "direct" then
+			if (targetRoot.Position - root.Position).Magnitude > stopDistance then
+				humanoid:MoveTo(targetRoot.Position)
 			end
+		elseif mode == "line" then
+			humanoid:MoveTo(targetRoot.Position - targetRoot.CFrame.LookVector * (baseGap * index))
+		else
+			-- Keep other modes using standard MoveTo for compatibility
+			local total = altCount()
+			local offset
+			if mode == "circle" then
+				local angle = (index - 1) * (math.pi * 2 / total)
+				offset = Vector3.new(math.cos(angle) * baseGap, 0, math.sin(angle) * baseGap)
+			elseif mode == "vee" then
+				local side = index % 2 == 1 and -1 or 1
+				local rank = math.ceil(index / 2)
+				offset = Vector3.new(side * rank * baseGap * 0.8, 0, rank * baseGap)
+			elseif mode == "grid" then
+				local columns = math.ceil(math.sqrt(total))
+				local row = (index - 1) // columns
+				local column = (index - 1) % columns
+				offset = Vector3.new((column - (columns - 1) / 2) * baseGap, 0, baseGap * (row + 1))
+			else
+				offset = Vector3.new((index - (total + 1) / 2) * baseGap, 0, baseGap)
+			end
+			humanoid:MoveTo(targetRoot.CFrame:PointToWorldSpace(offset))
+		end
+	end)
+
+	-- Clean up the heartbeat connection when following stops
+	gui.Destroying:Connect(function() orbitConn:Disconnect() end)
+	task.spawn(function()
+		while followId == myId do task.wait(0.1) end
+		orbitConn:Disconnect()
+		
+		-- Reset velocity when stopping so they don't keep gliding
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		if root then 
+			root.AssemblyLinearVelocity = Vector3.zero 
+			root.AssemblyAngularVelocity = Vector3.zero 
 		end
 	end)
 end
