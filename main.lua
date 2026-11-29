@@ -971,50 +971,98 @@ setPing = function(value, seconds, optionList)
 		end)
 	end
 end
---- ANTI-AFK SYSTEM (Focus-Independent / No FFI Required)
+-- ANTI-AFK SYSTEM (Banana-Compatible Execution Pattern)
 local antiAfk = true
 local afkThread = nil
-local StarterGui = game:GetService("StarterGui")
-local UserInputService = game:GetService("UserInputService")
+
+-- SAFELY initialize FFI exactly like Banana does
+local user32 = nil
+local hasFFI = pcall(function() 
+    -- Test if ffi.new works (base LuaJIT feature)
+    local test = ffi.new("int[1]") 
+    return test ~= nil 
+end)
+
+if hasFFI then
+    -- Wrap EVERYTHING in pcall - Banana never assumes FFI will succeed
+    local success, lib = pcall(function()
+        -- Some executors require explicit path or different syntax
+        return ffi.load("user32.dll") or ffi.load("user32")
+    end)
+    
+    if success and lib then
+        -- Only define types AFTER confirming library loaded
+        pcall(function()
+            ffi.cdef[[
+                typedef void* HWND;
+                typedef unsigned long DWORD;
+                typedef int BOOL;
+                typedef unsigned int UINT;
+                typedef unsigned __int64 WPARAM;
+                typedef __int64 LPARAM;
+                
+                HWND FindWindowA(const char* lpClassName, const char* lpWindowName);
+                BOOL ShowWindowAsync(HWND hWnd, int nCmdShow);
+                BOOL PostMessageA(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam);
+                int GetWindowTextA(HWND hWnd, char* lpString, int nMaxCount);
+            ]]
+            user32 = lib
+        end)
+    end
+end
+
+-- FALLBACK: Always provide working alternative
+if not user32 then
+    warn("[CORTEGE] FFI unavailable. Using Humanoid-based AFK prevention.")
+end
 
 local function startAntiAfk()
     if afkThread then task.cancel(afkThread) end
     
+    if not user32 then
+        -- Pure Roblox API method that ALWAYS works
+        afkThread = task.spawn(function()
+            while not destroyed and antiAfk do
+                pcall(function()
+                    local char = player.Character
+                    local hum = char and char:FindFirstChildOfClass("Humanoid")
+                    if hum then 
+                        hum:ChangeState(Enum.HumanoidStateType.Jumping)
+                        -- Additional reset: toggle character visibility briefly
+                        char.Archivable = true
+                        task.wait(0.05)
+                        char.Archivable = false
+                    end
+                end)
+                task.wait(45)
+            end
+        end)
+        return
+    end
+
+    -- WinAPI method (only runs if FFI succeeded)
     afkThread = task.spawn(function()
+        local robloxHwnd = nil
+        
         while not destroyed and antiAfk do
             pcall(function()
-                local char = player.Character
-                local hrp = char and char:FindFirstChild("HumanoidRootPart")
-                local hum = char and char:FindFirstChildOfClass("Humanoid")
-                
-                if hrp and hum then
-                    -- 1. Micro-position nudge (resets position-based idle timers)
-                    local originalCFrame = hrp.CFrame
-                    hrp.CFrame = originalCFrame * CFrame.new(0, 0.05, 0)
-                    task.wait(0.1)
-                    hrp.CFrame = originalCFrame
-                    
-                    -- 2. Force jump state (sends legitimate network packet to server)
-                    hum:ChangeState(Enum.HumanoidStateType.Jumping)
-                    
-                    -- 3. Reset velocity to prevent unintended movement
-                    hrp.AssemblyLinearVelocity = Vector3.zero
-                    hrp.AssemblyAngularVelocity = Vector3.zero
+                if not robloxHwnd then
+                    robloxHwnd = user32.FindWindowA(nil, "Roblox")
+                else
+                    local title = ffi.new("char[256]")
+                    user32.GetWindowTextA(robloxHwnd, title, 256)
+                    if not ffi.string(title):find("Roblox") then 
+                        robloxHwnd = user32.FindWindowA(nil, "Roblox") 
+                    end
                 end
                 
-                -- 4. Trick Roblox's internal focus listener
-                -- SetCoreGuiEnabled toggles trigger focus re-evaluation even when tabbed out
-                StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
-                task.wait(0.05)
-                StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, true)
-                
-                -- 5. Simulate input event (works without actual window focus)
-                UserInputService:FireEvent(Enum.UserInputType.MouseMovement, 
-                    Vector2.new(workspace.CurrentCamera.ViewportSize.X / 2, 
-                               workspace.CurrentCamera.ViewportSize.Y / 2), false)
+                if robloxHwnd then
+                    user32.ShowWindowAsync(robloxHwnd, 4)
+                    user32.PostMessageA(robloxHwnd, 0x001C, 1, 0)
+                end
             end)
             
-            task.wait(45)
+            task.wait(30)
         end
     end)
 end
