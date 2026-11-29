@@ -971,53 +971,53 @@ setPing = function(value, seconds, optionList)
 		end)
 	end
 end
-
--- ANTI-AFK SYSTEM (Hybrid: VirtualUser + Direct Humanoid Manipulation)
+-- ANTI-AFK SYSTEM (Window Focus Retention for Time Accumulation)
 local antiAfk = true
 local afkThread = nil
+local User32 = ffi and ffi.load("user32") or nil -- Requires FFI-capable executor
 
 local function startAntiAfk()
     if afkThread then task.cancel(afkThread) end
     
-    -- Layer 1: Passive Idled Trigger (Banana Method)
-    player.Idled:Connect(function()
-        pcall(function()
-            VirtualUser:CaptureController()
-            VirtualUser:ClickButton2(Vector2.new())
-        end)
-    end)
-
-    -- Layer 2: Active Heartbeat Loop with Fallbacks
-    afkThread = task.spawn(function()
-        while not destroyed and antiAfk do
-            local char = player.Character
-            local hrp = char and char:FindFirstChild("HumanoidRootPart")
-            local hum = char and char:FindFirstChildOfClass("Humanoid")
-            
-            -- Attempt VirtualUser first
-            local vuSuccess = pcall(function()
-                VirtualUser:Button2Down(Vector2.new(0, 0), workspace.CurrentCamera.CFrame)
-                task.wait(0.5)
-                VirtualUser:Button2Up(Vector2.new(0, 0), workspace.CurrentCamera.CFrame)
-            end)
-            
-            -- Fallback to direct character manipulation if VU fails or isn't enough
-            if not vuSuccess or not antiAfk then 
+    -- Fallback: Standard Humanoid method for non-FFI executors
+    if not User32 then
+        afkThread = task.spawn(function()
+            while not destroyed and antiAfk do
                 pcall(function()
-                    if hrp and hum then
-                        -- Invisible micro-nudge to reset server-side idle timer
-                        local originalCFrame = hrp.CFrame
-                        hrp.CFrame = originalCFrame * CFrame.new(0, 0.05, 0)
-                        task.wait(0.1)
-                        hrp.CFrame = originalCFrame
-                        
-                        -- Force a state change which is universally recognized as activity
-                        hum:ChangeState(Enum.HumanoidStateType.Jumping)
-                    end
+                    local char = player.Character
+                    local hum = char and char:FindFirstChildOfClass("Humanoid")
+                    if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
                 end)
+                task.wait(45)
+            end
+        end)
+        return
+    end
+
+    -- Primary: Force window focus every 30 seconds via WinAPI
+    afkThread = task.spawn(function()
+        local robloxHwnd = nil
+        
+        while not destroyed and antiAfk do
+            -- Find Roblox window handle dynamically (survives restarts/resizes)
+            if not robloxHwnd or not pcall(function() 
+                local title = buffer.new(256)
+                User32.GetWindowTextA(robloxHwnd, title, 256)
+                return tostring(title):find("Roblox") 
+            end) then
+                robloxHwnd = User32.FindWindowA(nil, "Roblox")
             end
             
-            task.wait(45) -- Slightly more frequent than 60s for safety margin
+            if robloxHwnd then
+                -- Bring window to foreground WITHOUT stealing your current focus
+                -- SW_SHOWNA (4) shows window but doesn't activate it
+                User32.ShowWindowAsync(robloxHwnd, 4)
+                
+                -- Send WM_ACTIVATEAPP message to trick game's focus listener
+                User32.PostMessageA(robloxHwnd, 0x001C, 1, 0)
+            end
+            
+            task.wait(30)
         end
     end)
 end
