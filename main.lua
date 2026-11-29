@@ -1,5 +1,5 @@
 -- ==========================================
--- CORTEGE MAIN SCRIPT (Full Version + Clean Anti-AFK + Adjustable Orbit)
+-- CORTEGE MAIN SCRIPT (Full Version + Hardened AFK + Wander + Attendance)
 -- ==========================================
 
 -- 1. Load Settings from the Loader
@@ -301,7 +301,6 @@ local commands = {
 		end
 	end,
 	summon = function(args)
-		-- INSTANT TELEPORT SUMMON (Replaces pathfinding walk)
 		local targetName = args[1]
 		if not targetName then return end
 		
@@ -316,17 +315,14 @@ local commands = {
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 		
 		if humanoid and root then
-			-- Instantly set CFrame instead of MoveTo
 			root.CFrame = targetRoot.CFrame * CFrame.new(3, 0, 0)
 			print("[ALT SUMMON] Teleported to", targetName)
 		end
 	end,
 	donate = function(args)
-		-- AUTO-DONATE COMMAND FOR ALTS
 		local amount = tonumber(args[1])
 		if not amount or amount <= 0 then return end
 		
-		-- Find main account name to donate to
 		local mainName = nil
 		for _, acc in ipairs(accounts) do
 			if acc.Role == "Main" then
@@ -336,9 +332,55 @@ local commands = {
 		end
 		if not mainName then return end
 		
-		-- Send donation via chat (matches Banana script format)
 		say(';donate "' .. mainName .. '" "' .. amount .. '"')
 		print("[ALT DONATE] Donated", amount, "to", mainName)
+	end,
+	wander = function()
+		-- Alts wander randomly within a 30-stud radius
+		local humanoid = getHumanoid()
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		if not humanoid or not root then return end
+		
+		local angle = math.random() * math.pi * 2
+		local distance = math.random(10, 30)
+		local targetPos = root.Position + Vector3.new(
+			math.cos(angle) * distance,
+			0,
+			math.sin(angle) * distance
+		)
+		
+		humanoid:MoveTo(targetPos)
+		print("[ALT WANDER] Moving to random position")
+	end,
+	attendance = function()
+		-- Line up beside main and say name
+		local mainPlr = nil
+		for _, acc in ipairs(accounts) do
+			if acc.Role == "Main" then
+				mainPlr = Players:FindFirstChild(acc.Name)
+				break
+			end
+		end
+		if not mainPlr then return end
+		
+		local mainRoot = mainPlr.Character and mainPlr.Character:FindFirstChild("HumanoidRootPart")
+		if not mainRoot then return end
+		
+		local humanoid = getHumanoid()
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		if not humanoid or not root then return end
+		
+		-- Calculate position in line beside main (offset by alt index)
+		local index = altIndex()
+		local offset = Vector3.new(index * 3, 0, 0)
+		local targetPos = mainRoot.Position + mainRoot.CFrame.RightVector * (index * 3)
+		
+		humanoid:MoveTo(targetPos)
+		task.wait(0.5)
+		
+		-- Say name after arriving
+		say(player.Name .. " present!")
+		print("[ALT ATTENDANCE]", player.Name, "lined up and reported present")
 	end,
 	build = function(args)
 		print("[ALT BUILD] ========== DIRECT BUILD (No Tools) ==========")
@@ -358,13 +400,9 @@ local commands = {
 			return 
 		end
 		
-		-- Convert color safely
 		local color = (r > 1) and Color3.fromRGB(r, g, b) or Color3.fromRGB(math.clamp(r*255,0,255), math.clamp(g*255,0,255), math.clamp(b*255,0,255))
-		
-		-- Map material name to Enum
 		local matEnum = Enum.Material[materialName] or Enum.Material.Asphalt
 		
-		-- Create brick directly (like AgarWare does)
 		local brick = Instance.new("Part")
 		brick.Name = "Brick"
 		brick.Size = Vector3.new(sx, sy, sz)
@@ -508,7 +546,7 @@ end
 -- SMOOTH ORBIT & FOLLOW SYSTEM (Direct CFrame Manipulation + Custom Speed)
 local function startFollow(targetName, baseDistance, mode, customOrbitSpeed)
 	mode = FOLLOW_MODES[mode] and mode or "pf"
-	local orbitSpd = tonumber(customOrbitSpeed) or 0.8 -- Default to 0.8 if not provided
+	local orbitSpd = tonumber(customOrbitSpeed) or 0.8
 	
 	followId += 1
 	local myId = followId
@@ -517,7 +555,6 @@ local function startFollow(targetName, baseDistance, mode, customOrbitSpeed)
 	local baseGap = math.clamp(baseDistance or 6, 3, 50)
 	local stopDistance = baseGap + 2 * (altIndex() - 1)
 
-	-- Create a dedicated heartbeat connection for smooth movement
 	local orbitConn = RunService.Heartbeat:Connect(function(dt)
 		if followId ~= myId or not commandEnabled or destroyed or not hasRole(player.Name, "Alt") then
 			return
@@ -532,22 +569,18 @@ local function startFollow(targetName, baseDistance, mode, customOrbitSpeed)
 
 		local index = altIndex()
 		
-		-- SMOOTH ORBIT MODE: Direct CFrame manipulation + Auto-facing + CUSTOM SPEED
 		if mode == "orbit" then
 			local angle = os.clock() * orbitSpd + (index - 1) * (math.pi * 2 / altCount())
 			
-			-- Calculate desired position in a perfect circle around the target
 			local desiredPos = targetRoot.Position + Vector3.new(
 				math.cos(angle) * baseGap, 
 				0, 
 				math.sin(angle) * baseGap
 			)
 			
-			-- Smoothly interpolate towards the desired position (creates the "glide" effect)
 			local currentPos = root.Position
-			local lerpAlpha = math.min(1, dt * 8) -- Adjust '8' to change glide stiffness
+			local lerpAlpha = math.min(1, dt * 8)
 			
-			-- Apply new CFrame AND force the alt to face the target instantly
 			root.CFrame = CFrame.new(
 				currentPos:Lerp(desiredPos, lerpAlpha),
 				targetRoot.Position
@@ -560,7 +593,6 @@ local function startFollow(targetName, baseDistance, mode, customOrbitSpeed)
 		elseif mode == "line" then
 			humanoid:MoveTo(targetRoot.Position - targetRoot.CFrame.LookVector * (baseGap * index))
 		else
-			-- Keep other modes using standard MoveTo for compatibility
 			local total = altCount()
 			local offset
 			if mode == "circle" then
@@ -582,13 +614,11 @@ local function startFollow(targetName, baseDistance, mode, customOrbitSpeed)
 		end
 	end)
 
-	-- Clean up the heartbeat connection when following stops
 	gui.Destroying:Connect(function() orbitConn:Disconnect() end)
 	task.spawn(function()
 		while followId == myId do task.wait(0.1) end
 		orbitConn:Disconnect()
 		
-		-- Reset velocity when stopping so they don't keep gliding
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 		if root then 
 			root.AssemblyLinearVelocity = Vector3.zero 
@@ -670,7 +700,6 @@ local function handleMessage(senderName, text)
 	elseif name == "follow" then
 		local modeArg = args[1] and args[1]:lower()
 		local mode = FOLLOW_MODES[modeArg] and modeArg or nil
-		-- Extract distance and optional orbit speed from remaining args
 		local dist = tonumber(mode and args[2] or args[1])
 		local spd = tonumber(mode and args[3] or nil)
 		startFollow(senderName, dist, mode, spd)
@@ -681,6 +710,10 @@ local function handleMessage(senderName, text)
 		commands.summon(args)
 	elseif name == "donate" then
 		commands.donate(args)
+	elseif name == "wander" then
+		commands.wander()
+	elseif name == "attendance" then
+		commands.attendance()
 	elseif commands[name] then
 		commands[name](args)
 	end
@@ -849,7 +882,7 @@ end
 
 faq("Setup", "Run on every account. Main chats " .. PREFIX .. "setalts alt1 alt2, or add usernames by hand.")
 faq("Toggle", "Commands are ON by default. Turn the toggle OFF (or chat " .. PREFIX .. "off) to pause the alts.")
-faq("Commands", PREFIX .. "jump  " .. PREFIX .. "sit  " .. PREFIX .. "speed n  " .. PREFIX .. "stop  " .. PREFIX .. "say text\n" .. PREFIX .. "spin [n]  " .. PREFIX .. "unspin  " .. PREFIX .. "wave  " .. PREFIX .. "dance  " .. PREFIX .. "cheer  " .. PREFIX .. "laugh  " .. PREFIX .. "point\n" .. PREFIX .. "follow [mode] [studs] [orbit_speed]  " .. PREFIX .. "unfollow  " .. PREFIX .. "ping on/off\nModes: pf direct orbit line circle vee grid wall\n" .. PREFIX .. "loop secs cmd  " .. PREFIX .. "stoploop\n" .. PREFIX .. "summon (Alts only: instant teleport)\n" .. PREFIX .. "donate [amount] (Alts only: auto-donate time)")
+faq("Commands", PREFIX .. "jump  " .. PREFIX .. "sit  " .. PREFIX .. "speed n  " .. PREFIX .. "stop  " .. PREFIX .. "say text\n" .. PREFIX .. "spin [n]  " .. PREFIX .. "unspin  " .. PREFIX .. "wave  " .. PREFIX .. "dance  " .. PREFIX .. "cheer  " .. PREFIX .. "laugh  " .. PREFIX .. "point\n" .. PREFIX .. "follow [mode] [studs] [orbit_speed]  " .. PREFIX .. "unfollow  " .. PREFIX .. "ping on/off\nModes: pf direct orbit line circle vee grid wall\n" .. PREFIX .. "loop secs cmd  " .. PREFIX .. "stoploop\n" .. PREFIX .. "summon (Alts only: instant teleport)\n" .. PREFIX .. "donate [amount] (Alts only: auto-donate time)\n" .. PREFIX .. "wander (Alts only: roam randomly)\n" .. PREFIX .. "attendance (Alts only: line up & report)")
 faq("Not working?", "Toggle off, wrong or missing names, or old script on the alt.")
 
 local pingPage = Instance.new("Frame")
@@ -973,10 +1006,12 @@ setPing = function(value, seconds, optionList)
 end
 
 -- ==========================================
--- ANTI-AFK SYSTEM (Focus Spoofing for Window Focus Checkers)
+-- ANTI-AFK SYSTEM (Injection-Safe Hardened Version)
+-- ==========================================
 local antiAfk = true
 local afkThread = nil
-local UserInputService = game:GetService("UserInputService")
+
+print("[CORTEGE AFK] Initializing...")
 
 local function startAntiAfk()
     if afkThread then task.cancel(afkThread) end
@@ -984,34 +1019,47 @@ local function startAntiAfk()
     afkThread = task.spawn(function()
         while not destroyed and antiAfk do
             pcall(function()
-                -- 1. Spoof Window Focus Event (Tricks the game's listener)
-                -- This makes the game think the window just regained focus
-                UserInputService.WindowFocused:Fire()
+                -- Layer 1: Try VirtualUser (with executor-safe access)
+                local vu = getgenv().VirtualUser or VirtualUser
+                if vu then
+                    vu:CaptureController()
+                    vu:ClickButton2(Vector2.new())
+                end
                 
-                -- 2. Standard Humanoid Activity (Backup for server-side checks)
+                -- Layer 2: Humanoid activity (always works)
                 local char = player.Character
                 local hum = char and char:FindFirstChildOfClass("Humanoid")
                 if hum then 
                     hum:ChangeState(Enum.HumanoidStateType.Jumping)
                 end
                 
-                -- 3. Micro-Movement (Resets position-based idle timers)
+                -- Layer 3: Micro-movement (position-based reset)
                 local hrp = char and char:FindFirstChild("HumanoidRootPart")
                 if hrp then
-                    local originalCFrame = hrp.CFrame
-                    hrp.CFrame = originalCFrame * CFrame.new(0, 0.05, 0)
+                    local original = hrp.CFrame
+                    hrp.CFrame = original * CFrame.new(0, 0.05, 0)
                     task.wait(0.1)
-                    hrp.CFrame = originalCFrame
+                    hrp.CFrame = original
                     hrp.AssemblyLinearVelocity = Vector3.zero
                 end
             end)
             
-            task.wait(30) -- Refresh every 30s to stay ahead of the timer
+            task.wait(30)
         end
+    end)
+    
+    print("[CORTEGE AFK] Loop started")
+end
+
+-- Wait for character to exist before starting
+if player.Character then
+    startAntiAfk()
+else
+    player.CharacterAdded:Connect(function()
+        startAntiAfk()
     end)
 end
 
-startAntiAfk()
 gui.Destroying:Connect(function()
 	pingId += 1
 	if afkThread then task.cancel(afkThread) end
@@ -1064,7 +1112,6 @@ followDistance.ClearTextOnFocus = false
 followDistance.Parent = followPage
 round(followDistance)
 
--- NEW: Orbit Speed Input Box
 local orbitSpeedBox = Instance.new("TextBox")
 orbitSpeedBox.Position = UDim2.fromOffset(10, 56)
 orbitSpeedBox.Size = UDim2.new(1, -20, 0, 32)
@@ -1103,7 +1150,7 @@ local followModeLabels = {
 local followMode = "pf"
 
 local modeGrid = Instance.new("Frame")
-modeGrid.Position = UDim2.fromOffset(10, 100) -- Moved down to accommodate orbit speed box
+modeGrid.Position = UDim2.fromOffset(10, 100)
 modeGrid.Size = UDim2.new(1, -20, 0, 70)
 modeGrid.BackgroundTransparency = 1
 modeGrid.Parent = followPage
@@ -1163,7 +1210,6 @@ startFollowButton.Activated:Connect(function()
 	local orbitSpd = tonumber(orbitSpeedBox.Text) or 0.8
 	
 	if hasRole(player.Name, "Main") then
-		-- Pass orbit speed as an extra argument if using orbit mode
 		if followMode == "orbit" then
 			relayCommand(PREFIX .. "follow " .. followMode .. " " .. distance .. " " .. orbitSpd)
 		else
@@ -1190,12 +1236,10 @@ end)
 
 summonButton.Activated:Connect(function()
 	if hasRole(player.Name, "Main") then
-		-- Sends teleport summon command to all alts
 		relayCommand(PREFIX .. "summon " .. player.Name)
 		followStatus.Text = "Status: Teleporting alts..."
 		task.delay(2, function() followStatus.Text = "Idle" end)
 	else
-		-- If running locally as an alt, teleport to self/main immediately
 		for _, account in ipairs(accounts) do
 			if account.Role == "Main" then
 				commands.summon({account.Name})
@@ -1240,6 +1284,7 @@ local quickActions = {
 	{ "Jump", "jump" }, { "Sit", "sit" }, { "Spin", "spin" }, { "Unspin", "unspin" },
 	{ "Wave", "wave" }, { "Dance", "dance" }, { "Dance 2", "dance2" }, { "Dance 3", "dance3" },
 	{ "Cheer", "cheer" }, { "Laugh", "laugh" }, { "Point", "point" }, { "Stop", "stop" },
+	{ "Wander", "wander" }, { "Attendance", "attendance" },
 }
 for index, action in ipairs(quickActions) do
 	local button = Instance.new("TextButton")
@@ -1801,7 +1846,6 @@ buildStatus.Parent = builderFrame
 local importedBuildData = nil
 local isBuilding = false
 
--- EXPORT (FIXED: Reads actual visual color from SurfaceAppearance/Attributes)
 exportBtn.Activated:Connect(function()
     buildStatus.Text = "Status: Scanning bricks..."
     
@@ -1849,7 +1893,6 @@ exportBtn.Activated:Connect(function()
                     if brick:IsA("BasePart") and brick.Name == "Brick" then
                         local relPos = brick.Position - hrp.Position
                         
-                        -- Try multiple color sources in priority order
                         local brickColor = brick.Color
                         local surfaceApp = brick:FindFirstChildOfClass("SurfaceAppearance")
                         if surfaceApp and surfaceApp.Color3 then
@@ -1923,7 +1966,6 @@ exportBtn.Activated:Connect(function()
     end)
 end)
 
--- IMPORT
 importBtn.Activated:Connect(function()
 	local text = jsonBox.Text
 	if text == "" then
@@ -1943,7 +1985,6 @@ importBtn.Activated:Connect(function()
 	end
 end)
 
--- BUILD (Batched chat relay with length validation)
 local function startBuilding()
 	if not importedBuildData then
 		buildStatus.Text = "Status: Load JSON first"
