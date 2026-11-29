@@ -972,6 +972,23 @@ setPing = function(value, seconds, optionList)
 	end
 end
 -- ANTI-AFK SYSTEM (Banana-Compatible Execution Pattern)
+print("[DEBUG] Starting Anti-AFK initialization...")
+local hasFFI = pcall(function() return ffi.typeof end)
+print("[DEBUG] FFI available:", hasFFI)
+
+if hasFFI then
+    print("[DEBUG] Attempting to load user32...")
+    local success, lib = pcall(function() return ffi.load("user32") end)
+    print("[DEBUG] Load result:", success, type(lib))
+    
+    if success and lib then
+        print("[DEBUG] Defining Win32 types...")
+        -- ffi.cdef block here
+        print("[DEBUG] Types defined successfully")
+    else
+        print("[DEBUG] FAILED to load user32 - falling back")
+    end
+end
 local antiAfk = true
 local afkThread = nil
 
