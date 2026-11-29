@@ -1,5 +1,5 @@
 -- ==========================================
--- CORTEGE MAIN SCRIPT (Full Version + Smooth Orbit + Teleport Summon + Anti-AFK + Auto-Donate)
+-- CORTEGE MAIN SCRIPT (Full Version + Adjustable Orbit Speed + Fixed Anti-AFK)
 -- ==========================================
 
 -- 1. Load Settings from the Loader
@@ -505,9 +505,11 @@ local function altCount()
 	return math.max(count, 1)
 end
 
--- SMOOTH ORBIT & FOLLOW SYSTEM (Direct CFrame Manipulation)
-local function startFollow(targetName, baseDistance, mode)
+-- SMOOTH ORBIT & FOLLOW SYSTEM (Direct CFrame Manipulation + Custom Speed)
+local function startFollow(targetName, baseDistance, mode, customOrbitSpeed)
 	mode = FOLLOW_MODES[mode] and mode or "pf"
+	local orbitSpd = tonumber(customOrbitSpeed) or 0.8 -- Default to 0.8 if not provided
+	
 	followId += 1
 	local myId = followId
 	followingName = targetName
@@ -530,9 +532,9 @@ local function startFollow(targetName, baseDistance, mode)
 
 		local index = altIndex()
 		
-		-- SMOOTH ORBIT MODE: Direct CFrame manipulation + Auto-facing
+		-- SMOOTH ORBIT MODE: Direct CFrame manipulation + Auto-facing + CUSTOM SPEED
 		if mode == "orbit" then
-			local angle = os.clock() * 0.8 + (index - 1) * (math.pi * 2 / altCount())
+			local angle = os.clock() * orbitSpd + (index - 1) * (math.pi * 2 / altCount())
 			
 			-- Calculate desired position in a perfect circle around the target
 			local desiredPos = targetRoot.Position + Vector3.new(
@@ -543,7 +545,7 @@ local function startFollow(targetName, baseDistance, mode)
 			
 			-- Smoothly interpolate towards the desired position (creates the "glide" effect)
 			local currentPos = root.Position
-			local lerpAlpha = math.min(1, dt * 8) -- Adjust '8' to change glide speed/stiffness
+			local lerpAlpha = math.min(1, dt * 8) -- Adjust '8' to change glide stiffness
 			
 			-- Apply new CFrame AND force the alt to face the target instantly
 			root.CFrame = CFrame.new(
@@ -668,7 +670,10 @@ local function handleMessage(senderName, text)
 	elseif name == "follow" then
 		local modeArg = args[1] and args[1]:lower()
 		local mode = FOLLOW_MODES[modeArg] and modeArg or nil
-		startFollow(senderName, tonumber(mode and args[2] or args[1]), mode)
+		-- Extract distance and optional orbit speed from remaining args
+		local dist = tonumber(mode and args[2] or args[1])
+		local spd = tonumber(mode and args[3] or nil)
+		startFollow(senderName, dist, mode, spd)
 	elseif name == "unfollow" then
 		followId += 1
 		followingName = nil
@@ -844,7 +849,7 @@ end
 
 faq("Setup", "Run on every account. Main chats " .. PREFIX .. "setalts alt1 alt2, or add usernames by hand.")
 faq("Toggle", "Commands are ON by default. Turn the toggle OFF (or chat " .. PREFIX .. "off) to pause the alts.")
-faq("Commands", PREFIX .. "jump  " .. PREFIX .. "sit  " .. PREFIX .. "speed n  " .. PREFIX .. "stop  " .. PREFIX .. "say text\n" .. PREFIX .. "spin [n]  " .. PREFIX .. "unspin  " .. PREFIX .. "wave  " .. PREFIX .. "dance  " .. PREFIX .. "cheer  " .. PREFIX .. "laugh  " .. PREFIX .. "point\n" .. PREFIX .. "follow [mode] [studs]  " .. PREFIX .. "unfollow  " .. PREFIX .. "ping on/off\nModes: pf direct orbit line circle vee grid wall\n" .. PREFIX .. "loop secs cmd  " .. PREFIX .. "stoploop\n" .. PREFIX .. "summon (Alts only: instant teleport)\n" .. PREFIX .. "donate [amount] (Alts only: auto-donate time)")
+faq("Commands", PREFIX .. "jump  " .. PREFIX .. "sit  " .. PREFIX .. "speed n  " .. PREFIX .. "stop  " .. PREFIX .. "say text\n" .. PREFIX .. "spin [n]  " .. PREFIX .. "unspin  " .. PREFIX .. "wave  " .. PREFIX .. "dance  " .. PREFIX .. "cheer  " .. PREFIX .. "laugh  " .. PREFIX .. "point\n" .. PREFIX .. "follow [mode] [studs] [orbit_speed]  " .. PREFIX .. "unfollow  " .. PREFIX .. "ping on/off\nModes: pf direct orbit line circle vee grid wall\n" .. PREFIX .. "loop secs cmd  " .. PREFIX .. "stoploop\n" .. PREFIX .. "summon (Alts only: instant teleport)\n" .. PREFIX .. "donate [amount] (Alts only: auto-donate time)")
 faq("Not working?", "Toggle off, wrong or missing names, or old script on the alt.")
 
 local pingPage = Instance.new("Frame")
@@ -967,7 +972,7 @@ setPing = function(value, seconds, optionList)
 	end
 end
 
--- ANTI-AFK SYSTEM (From Banana Script)
+-- ANTI-AFK SYSTEM (Exact implementation from Banana donation bot)
 local antiAfk = true
 local afkThread = nil
 
@@ -1018,7 +1023,7 @@ pingSelf.Activated:Connect(function()
 end)
 
 -- ==========================================
--- MOVE PAGE (With Instant Teleport Summon)
+-- MOVE PAGE (With Instant Teleport Summon + Orbit Speed Control)
 -- ==========================================
 local followPage = Instance.new("Frame")
 followPage.Position = UDim2.fromOffset(0, 72)
@@ -1043,6 +1048,22 @@ followDistance.ClearTextOnFocus = false
 followDistance.Parent = followPage
 round(followDistance)
 
+-- NEW: Orbit Speed Input Box
+local orbitSpeedBox = Instance.new("TextBox")
+orbitSpeedBox.Position = UDim2.fromOffset(10, 56)
+orbitSpeedBox.Size = UDim2.new(1, -20, 0, 32)
+orbitSpeedBox.BackgroundColor3 = Color3.fromRGB(50, 50, 57)
+orbitSpeedBox.BorderSizePixel = 0
+orbitSpeedBox.PlaceholderText = "Orbit Speed (Default: 0.8)"
+orbitSpeedBox.PlaceholderColor3 = Color3.fromRGB(170, 170, 175)
+orbitSpeedBox.Text = "0.8"
+orbitSpeedBox.TextColor3 = Color3.new(1, 1, 1)
+orbitSpeedBox.Font = Enum.Font.Gotham
+orbitSpeedBox.TextSize = 14
+orbitSpeedBox.ClearTextOnFocus = false
+orbitSpeedBox.Parent = followPage
+round(orbitSpeedBox)
+
 local function followButton(text, y, color)
 	local button = Instance.new("TextButton")
 	button.Position = UDim2.fromOffset(10, y)
@@ -1066,7 +1087,7 @@ local followModeLabels = {
 local followMode = "pf"
 
 local modeGrid = Instance.new("Frame")
-modeGrid.Position = UDim2.fromOffset(10, 56)
+modeGrid.Position = UDim2.fromOffset(10, 100) -- Moved down to accommodate orbit speed box
 modeGrid.Size = UDim2.new(1, -20, 0, 70)
 modeGrid.BackgroundTransparency = 1
 modeGrid.Parent = followPage
@@ -1101,17 +1122,17 @@ for index, name in ipairs(followModes) do
 end
 paintModes()
 
-local startFollowButton = followButton("Start", 138, Color3.fromRGB(65, 125, 75))
+local startFollowButton = followButton("Start", 182, Color3.fromRGB(65, 125, 75))
 startFollowButton.Size = UDim2.new(0.5, -15, 0, 32)
-local stopFollowButton = followButton("Stop", 138, Color3.fromRGB(110, 65, 65))
-stopFollowButton.Position = UDim2.new(0.5, 5, 0, 138)
+local stopFollowButton = followButton("Stop", 182, Color3.fromRGB(110, 65, 65))
+stopFollowButton.Position = UDim2.new(0.5, 5, 0, 182)
 stopFollowButton.Size = UDim2.new(0.5, -15, 0, 32)
 
-local summonButton = followButton("Summon Alts (Teleport)", 180, Color3.fromRGB(130, 175, 255))
+local summonButton = followButton("Summon Alts (Teleport)", 224, Color3.fromRGB(130, 175, 255))
 summonButton.Size = UDim2.new(1, -20, 0, 32)
 
 local followStatus = Instance.new("TextLabel")
-followStatus.Position = UDim2.fromOffset(10, 220)
+followStatus.Position = UDim2.fromOffset(10, 264)
 followStatus.Size = UDim2.new(1, -20, 0, 24)
 followStatus.BackgroundTransparency = 1
 followStatus.TextXAlignment = Enum.TextXAlignment.Left
@@ -1123,12 +1144,19 @@ followStatus.Parent = followPage
 
 startFollowButton.Activated:Connect(function()
 	local distance = tonumber(followDistance.Text) or 6
+	local orbitSpd = tonumber(orbitSpeedBox.Text) or 0.8
+	
 	if hasRole(player.Name, "Main") then
-		relayCommand(PREFIX .. "follow " .. followMode .. " " .. distance)
+		-- Pass orbit speed as an extra argument if using orbit mode
+		if followMode == "orbit" then
+			relayCommand(PREFIX .. "follow " .. followMode .. " " .. distance .. " " .. orbitSpd)
+		else
+			relayCommand(PREFIX .. "follow " .. followMode .. " " .. distance)
+		end
 	else
 		for _, account in ipairs(accounts) do
 			if account.Role == "Main" then
-				startFollow(account.Name, distance, followMode)
+				startFollow(account.Name, distance, followMode, orbitSpd)
 				break
 			end
 		end
