@@ -1,5 +1,5 @@
 -- ==========================================
--- CORTEGE MAIN SCRIPT (Full Version + Debug Export Fix)
+-- CORTEGE MAIN SCRIPT (Full Version + Direct Build + Fixed Color Export)
 -- ==========================================
 
 -- 1. Load Settings from the Loader
@@ -267,45 +267,6 @@ local function say(text)
 	end
 end
 
--- DIRECT HUMANOID EQUIP FUNCTION (Bypasses GUI entirely)
-local function equipTool(toolName)
-    local tool = player.Backpack:FindFirstChild(toolName)
-        or (player.Character and player.Character:FindFirstChild(toolName))
-    
-    if not tool then 
-        print("[ALT BUILD] ERROR: Tool '" .. toolName .. "' not found!")
-        return false 
-    end
-    
-    -- Check if already equipped
-    local hum = player.Character:FindFirstChildOfClass("Humanoid")
-    if hum then
-        local currentTool = hum.Parent:FindFirstChildWhichIsA("Tool")
-        if currentTool and currentTool.Name == toolName then
-            print("[ALT BUILD] Tool '" .. toolName .. "' already equipped")
-            return true
-        end
-        
-        -- Direct equip via Humanoid (bypasses GUI entirely)
-        pcall(function()
-            hum:EquipTool(tool)
-        end)
-        task.wait(0.2)
-        
-        local newTool = hum.Parent:FindFirstChildWhichIsA("Tool")
-        if newTool and newTool.Name == toolName then
-            print("[ALT BUILD] Successfully equipped '" .. toolName .. "' via Humanoid:EquipTool")
-            return true
-        end
-        
-        print("[ALT BUILD] WARNING: Humanoid:EquipTool failed for '" .. toolName .. "'")
-        return false
-    end
-    
-    print("[ALT BUILD] ERROR: No humanoid found!")
-    return false
-end
-
 local commands = {
 	jump = function()
 		local humanoid = getHumanoid()
@@ -357,148 +318,41 @@ local commands = {
 		end
 	end,
 	build = function(args)
-		print("[ALT BUILD] ========== STARTING BUILD COMMAND ==========")
-		print("[ALT BUILD] Received args:", table.concat(args, " "))
+		print("[ALT BUILD] ========== DIRECT BUILD (No Tools) ==========")
 		
 		if #args < 10 then 
-			print("[ALT BUILD] ERROR: Not enough arguments (got " .. #args .. ", need 10)")
+			print("[ALT BUILD] ERROR: Not enough arguments")
 			return 
 		end
 		
 		local x, y, z = tonumber(args[1]), tonumber(args[2]), tonumber(args[3])
 		local sx, sy, sz = tonumber(args[4]), tonumber(args[5]), tonumber(args[6])
 		local r, g, b = tonumber(args[7]), tonumber(args[8]), tonumber(args[9])
-		local material = args[10]
-		
-		print("[ALT BUILD] Parsed - Pos:", x, y, z, "Size:", sx, sy, sz, "Color:", r, g, b, "Mat:", material)
+		local materialName = args[10]
 		
 		if not (x and y and z and sx and sy and sz and r and g and b) then 
 			print("[ALT BUILD] ERROR: Failed to parse numbers")
 			return 
 		end
 		
-		local pos = Vector3.new(x, y, z)
-		local size = Vector3.new(sx, sy, sz)
+		-- Convert color safely
+		local color = (r > 1) and Color3.fromRGB(r, g, b) or Color3.fromRGB(math.clamp(r*255,0,255), math.clamp(g*255,0,255), math.clamp(b*255,0,255))
 		
-		-- Smart color handling (handles both 0-1 floats and 0-255 ints)
-		local color = (r > 1) and Color3.fromRGB(r, g, b) or Color3.fromRGB(r * 255, g * 255, b * 255)
-		print("[ALT BUILD] Final color:", color)
+		-- Map material name to Enum
+		local matEnum = Enum.Material[materialName] or Enum.Material.Asphalt
 		
-		local hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-		if not hrp then 
-			print("[ALT BUILD] ERROR: No HumanoidRootPart found")
-			return 
-		end
+		-- Create brick directly (like AgarWare does)
+		local brick = Instance.new("Part")
+		brick.Name = "Brick"
+		brick.Size = Vector3.new(sx, sy, sz)
+		brick.Position = Vector3.new(x, y, z)
+		brick.Anchored = true
+		brick.CanCollide = true
+		brick.Material = matEnum
+		brick.Color = color
+		brick.Parent = workspace
 		
-		-- Build Tool
-		local buildTool = player.Backpack:FindFirstChild("Build") 
-			or (player.Character and player.Character:FindFirstChild("Build"))
-		print("[ALT BUILD] Build tool found:", buildTool ~= nil)
-		
-		if buildTool then
-			local event = buildTool:FindFirstChild("Script") and buildTool.Script:FindFirstChild("Event")
-			print("[ALT BUILD] Build remote found:", event ~= nil)
-			
-			if event then
-				if equipTool("Build") then
-					task.wait(0.1)
-					local success, err = pcall(function()
-						event:FireServer(hrp, Enum.NormalId.Top, pos, "detailed")
-					end)
-					print("[ALT BUILD] Build FireServer - Success:", success, "Error:", err or "none")
-				else
-					print("[ALT BUILD] SKIPPING BUILD: Could not equip tool")
-				end
-			else
-				print("[ALT BUILD] ERROR: Build tool missing Script.Event!")
-			end
-		else
-			print("[ALT BUILD] ERROR: Build tool not found!")
-		end
-		
-		task.wait(0.2)
-		
-		-- Shape Tool
-		local shapeTool = player.Backpack:FindFirstChild("Shape") 
-			or (player.Character and player.Character:FindFirstChild("Shape"))
-		print("[ALT BUILD] Shape tool found:", shapeTool ~= nil)
-		
-		if shapeTool then
-			local event = shapeTool:FindFirstChild("Script") and shapeTool.Script:FindFirstChild("Event")
-			print("[ALT BUILD] Shape remote found:", event ~= nil)
-			
-			if event then
-				if equipTool("Shape") then
-					task.wait(0.1)
-					
-					local xInc = math.max(0, math.floor((size.X - 4) / 4))
-					local yInc = math.max(0, math.floor((size.Y - 4) / 4))
-					local zInc = math.max(0, math.floor((size.Z - 4) / 4))
-					
-					print("[ALT BUILD] Shape increases - X:", xInc, "Y:", yInc, "Z:", zInc)
-					
-					for i = 1, xInc do
-						pcall(function() event:FireServer(hrp, Enum.NormalId.Right, pos, "increase") end)
-						task.wait(0.05)
-					end
-					for i = 1, yInc do
-						pcall(function() event:FireServer(hrp, Enum.NormalId.Top, pos, "increase") end)
-						task.wait(0.05)
-					end
-					for i = 1, zInc do
-						pcall(function() event:FireServer(hrp, Enum.NormalId.Front, pos, "increase") end)
-						task.wait(0.05)
-					end
-					print("[ALT BUILD] Shape commands sent")
-				else
-					print("[ALT BUILD] SKIPPING SHAPE: Could not equip tool")
-				end
-			end
-		end
-		
-		task.wait(0.2)
-		
-		-- Paint Tool
-		local paintTool = player.Backpack:FindFirstChild("Paint") 
-			or (player.Character and player.Character:FindFirstChild("Paint"))
-		print("[ALT BUILD] Paint tool found:", paintTool ~= nil)
-		
-		if paintTool then
-			local event = paintTool:FindFirstChild("Script") and paintTool.Script:FindFirstChild("Event")
-			print("[ALT BUILD] Paint remote found:", event ~= nil)
-			
-			if event then
-				if equipTool("Paint") then
-					task.wait(0.1)
-					
-					local sides = {Enum.NormalId.Front, Enum.NormalId.Back, Enum.NormalId.Left, 
-								  Enum.NormalId.Right, Enum.NormalId.Top, Enum.NormalId.Bottom}
-					
-					for _, side in ipairs(sides) do
-						local success, err = pcall(function()
-							event:FireServer(hrp, side, pos, "both", color, "", "")
-						end)
-						if not success then
-							print("[ALT BUILD] Paint FireServer failed for side", side, "- Error:", err)
-						end
-						task.wait(0.03)
-					end
-					
-					if material and material ~= "Plastic" then
-						local success, err = pcall(function()
-							event:FireServer(hrp, Enum.NormalId.Top, pos, "material", color, material, "")
-						end)
-						print("[ALT BUILD] Material paint - Success:", success, "Error:", err or "none")
-						task.wait(0.05)
-					end
-					print("[ALT BUILD] Paint commands completed")
-				else
-					print("[ALT BUILD] SKIPPING PAINT: Could not equip tool")
-				end
-			end
-		end
-		
-		print("[ALT BUILD] ========== BUILD COMMAND FINISHED ==========")
+		print("[ALT BUILD] Created brick at", brick.Position, "| Size:", brick.Size, "| Color:", brick.Color, "| Mat:", materialName)
 	end,
 }
 
@@ -1854,92 +1708,131 @@ buildStatus.TextXAlignment = Enum.TextXAlignment.Left
 buildStatus.Parent = builderFrame
 
 -- ==========================================
--- BUILDER TOOLS LOGIC (Debug Export + Batched Relay)
+-- BUILDER TOOLS LOGIC (Direct Build + Fixed Color Export)
 -- ==========================================
 local importedBuildData = nil
 local isBuilding = false
 
--- EXPORT (DEBUG VERSION: Identifies exactly why scanning hangs)
+-- EXPORT (FIXED: Reads actual visual color from SurfaceAppearance/Attributes)
 exportBtn.Activated:Connect(function()
-	buildStatus.Text = "Status: Scanning bricks..."
-	task.spawn(function()
-		local hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-		if not hrp then 
-			buildStatus.Text = "Status: Error (No Character)"
-			return 
-		end
+    buildStatus.Text = "Status: Scanning bricks..."
+    
+    task.spawn(function()
+        local hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+        if not hrp then 
+            buildStatus.Text = "Status: Error (No Character)"
+            return 
+        end
 
-		local bricksFolder = workspace:FindFirstChild("Bricks")
-		if not bricksFolder then
-			buildStatus.Text = "Status: ERROR - 'Bricks' folder missing from Workspace!"
-			warn("[EXPORT] workspace.Bricks does not exist!")
-			return
-		end
+        local bricksFolder = workspace:FindFirstChild("Bricks")
+        if not bricksFolder then
+            buildStatus.Text = "Status: ERROR - 'Bricks' folder missing!"
+            warn("[EXPORT] CRITICAL: workspace.Bricks does not exist!")
+            
+            print("[EXPORT DEBUG] Workspace children:")
+            for _, child in ipairs(workspace:GetChildren()) do
+                print("  -", child.Name, "| Class:", child.ClassName)
+            end
+            return
+        end
+        
+        print("[EXPORT STEP 2] Bricks folder found. Child count:", #bricksFolder:GetChildren())
+        
+        for _, folder in ipairs(bricksFolder:GetChildren()) do
+            print(string.format("[EXPORT DEBUG] Folder: '%s' | Children: %d | Is Folder: %s", 
+                folder.Name, #folder:GetChildren(), tostring(folder:IsA("Folder"))))
+        end
 
-		print("[EXPORT DEBUG] Bricks folder found. Children:", #bricksFolder:GetChildren())
-		for _, child in ipairs(bricksFolder:GetChildren()) do
-			print("  - Folder:", child.Name, "| Bricks:", #child:GetChildren())
-		end
+        print("[EXPORT DEBUG] Selected targets:", next(selectedTargets) and "Has selections" or "NONE SELECTED")
+        for name, _ in pairs(selectedTargets) do
+            print("  - Target:", name)
+        end
 
-		local data = {}
-		local count = 0
-		
-		for _, folder in pairs(bricksFolder:GetChildren()) do
-			local shouldScan = selectedTargets["ALL"] or selectedTargets[folder.Name]
-			print("[EXPORT DEBUG] Checking folder:", folder.Name, "| Should scan:", shouldScan)
-			
-			if shouldScan then
-				for _, brick in pairs(folder:GetChildren()) do
-					if brick:IsA("BasePart") and brick.Name == "Brick" then
-						local relPos = brick.Position - hrp.Position
-						
-						print("[EXPORT] Brick color RGB:", brick.Color.R, brick.Color.G, brick.Color.B, 
-							  "-> Saved as:", 
-							  math.max(0, math.min(255, math.round(brick.Color.R * 255))),
-							  math.max(0, math.min(255, math.round(brick.Color.G * 255))),
-							  math.max(0, math.min(255, math.round(brick.Color.B * 255))))
-								
-						print("[EXPORT DEBUG] Brick:", brick.Name, "Raw Color:", brick.Color.R, brick.Color.G, brick.Color.B)
-						table.insert(data, {
-							p = {
-								math.round(relPos.X * 100) / 100,
-								math.round(relPos.Y * 100) / 100,
-								math.round(relPos.Z * 100) / 100
-							},
-							s = {brick.Size.X, brick.Size.Y, brick.Size.Z},
-							c = {
-								math.max(0, math.min(255, math.round(brick.Color.R * 255))),
-								math.max(0, math.min(255, math.round(brick.Color.G * 255))),
-								math.max(0, math.min(255, math.round(brick.Color.B * 255)))
-							},
-							m = brick.Material.Name
-						})
-						count += 1
-					end
-				end
-			end
-		end
+        local data = {}
+        local count = 0
+        
+        for _, folder in pairs(bricksFolder:GetChildren()) do
+            local shouldScan = selectedTargets["ALL"] or selectedTargets[folder.Name]
+            print(string.format("[EXPORT DEBUG] Checking folder '%s' -> Should scan: %s", 
+                folder.Name, tostring(shouldScan)))
+            
+            if shouldScan then
+                for _, brick in pairs(folder:GetChildren()) do
+                    if brick:IsA("BasePart") and brick.Name == "Brick" then
+                        local relPos = brick.Position - hrp.Position
+                        
+                        -- Try multiple color sources in priority order
+                        local brickColor = brick.Color
+                        local surfaceApp = brick:FindFirstChildOfClass("SurfaceAppearance")
+                        if surfaceApp and surfaceApp.Color3 then
+                            brickColor = surfaceApp.Color3
+                        elseif brick:GetAttribute("Color") then
+                            local attr = brick:GetAttribute("Color")
+                            if type(attr) == "Color3" then brickColor = attr end
+                        end
+                        
+                        print(string.format("[EXPORT] Brick: %s | BasePart.Color: %.3f %.3f %.3f | Actual Visual Color: %.3f %.3f %.3f -> Saved as: %d %d %d",
+                            brick.Name,
+                            brick.Color.R, brick.Color.G, brick.Color.B,
+                            brickColor.R, brickColor.G, brickColor.B,
+                            math.max(0, math.min(255, math.round(brickColor.R * 255))),
+                            math.max(0, math.min(255, math.round(brickColor.G * 255))),
+                            math.max(0, math.min(255, math.round(brickColor.B * 255)))))
+                        
+                        table.insert(data, {
+                            p = {
+                                math.round(relPos.X * 100) / 100,
+                                math.round(relPos.Y * 100) / 100,
+                                math.round(relPos.Z * 100) / 100
+                            },
+                            s = {brick.Size.X, brick.Size.Y, brick.Size.Z},
+                            c = {
+                                math.max(0, math.min(255, math.round(brickColor.R * 255))),
+                                math.max(0, math.min(255, math.round(brickColor.G * 255))),
+                                math.max(0, math.min(255, math.round(brickColor.B * 255)))
+                            },
+                            m = brick.Material.Name
+                        })
+                        count += 1
+                    end
+                end
+            end
+        end
 
-		if count == 0 then
-			buildStatus.Text = "Status: No bricks found for selection"
-			warn("[EXPORT] Exported 0 bricks. Check target selection and folder structure.")
-			return
-		end
+        print("[EXPORT STEP 5] Total bricks scanned:", count)
 
-		local json = HttpService:JSONEncode(data)
-		
-		if #json > 50000 then
-			buildStatus.Text = "Status: Warning (JSON too large for clipboard)"
-			print("JSON too large, check output for data")
-		else
-			if setclipboard then
-				setclipboard(json)
-				buildStatus.Text = "Status: Copied " .. count .. " blocks to clipboard!"
-			else
-				buildStatus.Text = "Status: Executor missing setclipboard()"
-			end
-		end
-	end)
+        if count == 0 then
+            buildStatus.Text = "Status: No bricks found for selection"
+            warn("[EXPORT] Exported 0 bricks. Check target selection and folder structure.")
+            return
+        end
+
+        local success, json = pcall(function()
+            return HttpService:JSONEncode(data)
+        end)
+        
+        if not success then
+            buildStatus.Text = "Status: JSON Encode Failed!"
+            warn("[EXPORT] JSON Encode Error:", json)
+            return
+        end
+        
+        print("[EXPORT STEP 6] JSON encoded successfully. Length:", #json)
+
+        if #json > 50000 then
+            buildStatus.Text = "Status: Warning (JSON too large)"
+            print("[EXPORT] JSON too large (" .. #json .. " chars), check output for data")
+        else
+            if setclipboard then
+                setclipboard(json)
+                buildStatus.Text = "Status: Copied " .. count .. " blocks!"
+                print("[EXPORT SUCCESS] Copied " .. count .. " blocks to clipboard")
+            else
+                buildStatus.Text = "Status: Executor missing setclipboard()"
+                warn("[EXPORT] setclipboard() function not available!")
+            end
+        end
+    end)
 end)
 
 -- IMPORT
@@ -2009,7 +1902,6 @@ local function startBuilding()
 				material
 			)
 			
-			-- SAFETY CHECK: Skip commands that exceed chat limit
 			if #buildCmd > 180 then
 				warn("[CORTEGE] Skipping block " .. i .. ": Command too long (" .. #buildCmd .. " chars)")
 				continue
@@ -2130,7 +2022,6 @@ local function populateDropdown()
 		applyHighlights()
 	end)
 
-	-- FIXED: Removed "if plr ~= player" so you CAN select yourself
 	for _, plr in pairs(Players:GetPlayers()) do
 		local btn = createDropdownButton(plr.Name, selectedTargets[plr.Name])
 		btn.Activated:Connect(function()
