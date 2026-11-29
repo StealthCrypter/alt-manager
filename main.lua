@@ -972,26 +972,45 @@ setPing = function(value, seconds, optionList)
 	end
 end
 
--- ANTI-AFK SYSTEM (Exact implementation from Banana donation bot)
+-- ANTI-AFK SYSTEM (Robust Input Simulation + Character Nudge)
 local antiAfk = true
 local afkThread = nil
 
 local function startAntiAfk()
-	if afkThread then task.cancel(afkThread) end
-	
-	player.Idled:Connect(function()
-		VirtualUser:CaptureController()
-		VirtualUser:ClickButton2(Vector2.new())
-	end)
+    if afkThread then task.cancel(afkThread) end
+    
+    -- Passive trigger for when Roblox detects idling
+    player.Idled:Connect(function()
+        pcall(function()
+            local char = player.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            
+            if hrp and hum then
+                -- Nudge character slightly to reset idle timer without moving visibly
+                hrp.CFrame = hrp.CFrame * CFrame.new(0, 0.1, 0)
+                task.wait(0.1)
+                hrp.CFrame = hrp.CFrame * CFrame.new(0, -0.1, 0)
+                
+                -- Simulate jump to fully reset AFK state
+                hum:ChangeState(Enum.HumanoidStateType.Jumping)
+            end
+        end)
+    end)
 
-	afkThread = task.spawn(function()
-		while not destroyed and antiAfk do
-			VirtualUser:Button2Down(Vector2.new(0, 0), workspace.CurrentCamera.CFrame)
-			task.wait(1)
-			VirtualUser:Button2Up(Vector2.new(0, 0), workspace.CurrentCamera.CFrame)
-			task.wait(60)
-		end
-	end)
+    -- Active heartbeat prevention
+    afkThread = task.spawn(function()
+        while not destroyed and antiAfk do
+            pcall(function()
+                -- Simulate mouse movement via UserInputService
+                local viewportSize = workspace.CurrentCamera.ViewportSize
+                UserInputService:FireEvent(Enum.UserInputType.MouseMovement, 
+                    Vector2.new(viewportSize.X / 2, viewportSize.Y / 2), false)
+            end)
+            
+            task.wait(30) -- Check every 30 seconds instead of 60 for safety margin
+        end
+    end)
 end
 
 startAntiAfk()
