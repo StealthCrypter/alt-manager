@@ -972,25 +972,47 @@ setPing = function(value, seconds, optionList)
 	end
 end
 
--- ANTI-AFK SYSTEM (Exact Banana Script Implementation)
+-- ANTI-AFK SYSTEM (Optimized for Tabbed-Out / Background Operation)
 local antiAfk = true
 local afkThread = nil
 
 local function startAntiAfk()
-    if afkThread then task.cancel(afkThread) end
+    -- Cancel any existing thread to prevent duplicate loops
+    if afkThread then 
+        task.cancel(afkThread) 
+        afkThread = nil 
+    end
     
-    -- Passive trigger for when Roblox detects idling
-    player.Idled:Connect(function()
-        VirtualUser:CaptureController()
-        VirtualUser:ClickButton2(Vector2.new())
+    -- Layer 1: Passive Idled Trigger (Must be pcall'd for background safety)
+    pcall(function()
+        player.Idled:Connect(function()
+            VirtualUser:CaptureController()
+            VirtualUser:ClickButton2(Vector2.new())
+        end)
     end)
 
-    -- Active heartbeat prevention using Button2Down/Up loop
+    -- Layer 2: Active Heartbeat Loop with Strict Error Handling
     afkThread = task.spawn(function()
         while not destroyed and antiAfk do
-            VirtualUser:Button2Down(Vector2.new(0, 0), workspace.CurrentCamera.CFrame)
-            task.wait(1)
-            VirtualUser:Button2Up(Vector2.new(0, 0), workspace.CurrentCamera.CFrame)
+            -- Wrap EVERY VirtualUser call in pcall. 
+            -- Tabbing out causes VU to fail randomly; without pcall, the loop dies.
+            local success = pcall(function()
+                VirtualUser:Button2Down(Vector2.new(0, 0), workspace.CurrentCamera.CFrame)
+                task.wait(1)
+                VirtualUser:Button2Up(Vector2.new(0, 0), workspace.CurrentCamera.CFrame)
+            end)
+            
+            -- If VU fails (common when tabbed out), force a server-recognized state change
+            if not success then
+                pcall(function()
+                    local char = player.Character
+                    local hum = char and char:FindFirstChildOfClass("Humanoid")
+                    if hum then 
+                        hum:ChangeState(Enum.HumanoidStateType.Jumping) 
+                    end
+                end)
+            end
+            
             task.wait(60)
         end
     end)
