@@ -971,16 +971,40 @@ setPing = function(value, seconds, optionList)
 		end)
 	end
 end
--- ANTI-AFK SYSTEM (Window Focus Retention for Time Accumulation)
+-- ANTI-AFK SYSTEM (Solara FFI - Focus Retention for Time Accumulation)
 local antiAfk = true
 local afkThread = nil
-local User32 = ffi and ffi.load("user32") or nil -- Requires FFI-capable executor
+
+-- Check if Solara FFI is available and declare required Win32 types/functions
+local hasFFI = pcall(function() return ffi.typeof end)
+local user32 = nil
+
+if hasFFI then
+    -- Declare HWND and DWORD types required by Win32 API
+    ffi.cdef[[
+        typedef void* HWND;
+        typedef unsigned long DWORD;
+        typedef int BOOL;
+        
+        HWND FindWindowA(const char* lpClassName, const char* lpWindowName);
+        BOOL ShowWindowAsync(HWND hWnd, int nCmdShow);
+        BOOL PostMessageA(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam);
+        int GetWindowTextA(HWND hWnd, char* lpString, int nMaxCount);
+    ]]
+    
+    -- Access User32 via ffi.C in Solara
+    user32 = ffi.C
+end
+
+if not user32 then
+    warn("[CORTEGE] Solara FFI unavailable. Falling back to standard Humanoid AFK.")
+end
 
 local function startAntiAfk()
     if afkThread then task.cancel(afkThread) end
     
-    -- Fallback: Standard Humanoid method for non-FFI executors
-    if not User32 then
+    -- FALLBACK: Standard method if FFI fails
+    if not user32 then
         afkThread = task.spawn(function()
             while not destroyed and antiAfk do
                 pcall(function()
@@ -994,27 +1018,30 @@ local function startAntiAfk()
         return
     end
 
-    -- Primary: Force window focus every 30 seconds via WinAPI
+    -- PRIMARY: WinAPI Focus Retention Loop
     afkThread = task.spawn(function()
         local robloxHwnd = nil
         
         while not destroyed and antiAfk do
-            -- Find Roblox window handle dynamically (survives restarts/resizes)
-            if not robloxHwnd or not pcall(function() 
-                local title = buffer.new(256)
-                User32.GetWindowTextA(robloxHwnd, title, 256)
-                return tostring(title):find("Roblox") 
-            end) then
-                robloxHwnd = User32.FindWindowA(nil, "Roblox")
+            -- Dynamically find Roblox window handle
+            if not robloxHwnd then
+                robloxHwnd = user32.FindWindowA(nil, "Roblox")
+            else
+                -- Verify handle is still valid
+                local isValid = pcall(function()
+                    local title = ffi.new("char[256]")
+                    user32.GetWindowTextA(robloxHwnd, title, 256)
+                    return ffi.string(title):find("Roblox") ~= nil
+                end)
+                if not isValid then robloxHwnd = user32.FindWindowA(nil, "Roblox") end
             end
             
             if robloxHwnd then
-                -- Bring window to foreground WITHOUT stealing your current focus
-                -- SW_SHOWNA (4) shows window but doesn't activate it
-                User32.ShowWindowAsync(robloxHwnd, 4)
+                -- SW_SHOWNA (4): Marks window active without stealing foreground focus
+                user32.ShowWindowAsync(robloxHwnd, 4)
                 
-                -- Send WM_ACTIVATEAPP message to trick game's focus listener
-                User32.PostMessageA(robloxHwnd, 0x001C, 1, 0)
+                -- WM_ACTIVATEAPP (0x001C): Tricks game's focus listener
+                user32.PostMessageA(robloxHwnd, 0x001C, 1, 0)
             end
             
             task.wait(30)
