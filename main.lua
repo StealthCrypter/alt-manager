@@ -1,5 +1,5 @@
 -- ==========================================
--- CORTEGE MAIN SCRIPT (Full Version + Adjustable Orbit Speed + Fixed Anti-AFK)
+-- CORTEGE MAIN SCRIPT (Full Version + Clean Anti-AFK + Adjustable Orbit)
 -- ==========================================
 
 -- 1. Load Settings from the Loader
@@ -971,44 +971,20 @@ setPing = function(value, seconds, optionList)
 		end)
 	end
 end
--- ANTI-AFK SYSTEM (Banana-Compatible Execution Pattern)
-print("[DEBUG] Starting Anti-AFK initialization...")
-local hasFFI = pcall(function() return ffi.typeof end)
-print("[DEBUG] FFI available:", hasFFI)
 
-if hasFFI then
-    print("[DEBUG] Attempting to load user32...")
-    local success, lib = pcall(function() return ffi.load("user32") end)
-    print("[DEBUG] Load result:", success, type(lib))
-    
-    if success and lib then
-        print("[DEBUG] Defining Win32 types...")
-        -- ffi.cdef block here
-        print("[DEBUG] Types defined successfully")
-    else
-        print("[DEBUG] FAILED to load user32 - falling back")
-    end
-end
+-- ==========================================
+-- ANTI-AFK SYSTEM (Clean Single Block - No Duplicates)
+-- ==========================================
 local antiAfk = true
 local afkThread = nil
 
--- SAFELY initialize FFI exactly like Banana does
+-- Test FFI availability safely
+local hasFFI = pcall(function() return ffi.typeof end)
 local user32 = nil
-local hasFFI = pcall(function() 
-    -- Test if ffi.new works (base LuaJIT feature)
-    local test = ffi.new("int[1]") 
-    return test ~= nil 
-end)
 
 if hasFFI then
-    -- Wrap EVERYTHING in pcall - Banana never assumes FFI will succeed
-    local success, lib = pcall(function()
-        -- Some executors require explicit path or different syntax
-        return ffi.load("user32.dll") or ffi.load("user32")
-    end)
-    
+    local success, lib = pcall(function() return ffi.load("user32") end)
     if success and lib then
-        -- Only define types AFTER confirming library loaded
         pcall(function()
             ffi.cdef[[
                 typedef void* HWND;
@@ -1028,16 +1004,15 @@ if hasFFI then
     end
 end
 
--- FALLBACK: Always provide working alternative
 if not user32 then
-    warn("[CORTEGE] FFI unavailable. Using Humanoid-based AFK prevention.")
+    warn("[CORTEGE] FFI/User32 unavailable. Using Humanoid-based AFK prevention.")
 end
 
 local function startAntiAfk()
     if afkThread then task.cancel(afkThread) end
     
+    -- Fallback: Pure Roblox API method (always works, no FFI needed)
     if not user32 then
-        -- Pure Roblox API method that ALWAYS works
         afkThread = task.spawn(function()
             while not destroyed and antiAfk do
                 pcall(function()
@@ -1045,7 +1020,6 @@ local function startAntiAfk()
                     local hum = char and char:FindFirstChildOfClass("Humanoid")
                     if hum then 
                         hum:ChangeState(Enum.HumanoidStateType.Jumping)
-                        -- Additional reset: toggle character visibility briefly
                         char.Archivable = true
                         task.wait(0.05)
                         char.Archivable = false
@@ -1057,7 +1031,7 @@ local function startAntiAfk()
         return
     end
 
-    -- WinAPI method (only runs if FFI succeeded)
+    -- Primary: WinAPI Focus Retention (only runs if FFI succeeded)
     afkThread = task.spawn(function()
         local robloxHwnd = nil
         
@@ -1085,6 +1059,7 @@ local function startAntiAfk()
 end
 
 startAntiAfk()
+
 gui.Destroying:Connect(function()
 	pingId += 1
 	if afkThread then task.cancel(afkThread) end
